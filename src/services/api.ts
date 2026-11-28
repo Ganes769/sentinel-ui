@@ -1,0 +1,330 @@
+import axios from 'axios'
+
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
+).replace(/\/$/, '')
+
+const api = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: 15000,
+  headers: {
+    Accept: 'application/json',
+    'Cache-Control': 'no-cache',
+    Pragma: 'no-cache',
+  },
+})
+
+api.interceptors.request.use((config) => {
+  // Bust GET caches so Celery rows show up on poll without a hard refresh.
+  config.params = {
+    ...config.params,
+    _ts: Date.now(),
+  }
+  return config
+})
+
+export type Theme = {
+  id: number
+  name: string
+  description: string
+}
+
+export type ThemesResponse = {
+  count: number
+  themes: Theme[]
+}
+
+export type Importance = 'low' | 'medium' | 'high'
+
+export type LiveDiscovery = {
+  id: number
+  document_external_id: string
+  source_name: string
+  title: string
+  summary: string
+  what_happened: string
+  why_it_matters: string
+  importance: Importance
+  relevance_score: number
+  theme_ids: number[]
+  category: string
+  url: string
+  published_at: string
+  discovered_at: string
+}
+
+export type DiscoveriesResponse = {
+  count: number
+  discoveries: LiveDiscovery[]
+}
+
+export type AgentRunStatus = 'ok' | 'failed' | 'running'
+
+export type AgentRun = {
+  id: number
+  started_at: string
+  finished_at: string | null
+  status: AgentRunStatus
+  fetched: number
+  new_items: number
+  saved: number
+  error: string | null
+}
+
+export type AgentStatusResponse = {
+  agent_status: string
+  last_run: AgentRun | null
+}
+
+export type ActivityEventStatus = 'ok' | 'failed' | 'running' | 'queued' | string
+
+export type ActivityEventMeta = {
+  discovery_id?: number
+  importance?: Importance
+  relevance_score?: number
+  url?: string
+  source_name?: string
+  [key: string]: unknown
+}
+
+export type ActivityEvent = {
+  id: string
+  type: string
+  status: ActivityEventStatus
+  message: string
+  timestamp: string
+  run_id: number | null
+  meta: ActivityEventMeta | null
+}
+
+export type ActivityResponse = {
+  count: number
+  events: ActivityEvent[]
+}
+
+export function apiErrorMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    if (!error.response) return `Cannot reach the API at ${API_BASE_URL}.`
+    return `The API returned ${error.response.status}.`
+  }
+  return 'Could not load Sentinel data.'
+}
+
+export async function getThemes(): Promise<ThemesResponse> {
+  const response = await api.get<ThemesResponse>('/api/v1/themes/')
+  return response.data
+}
+
+export async function getDiscoveries(limit = 20): Promise<DiscoveriesResponse> {
+  const response = await api.get<DiscoveriesResponse>('/api/v1/discoveries/', {
+    params: { limit },
+  })
+  return response.data
+}
+
+export async function getAgentStatus(): Promise<AgentStatusResponse> {
+  const response = await api.get<AgentStatusResponse>('/api/v1/agent/status')
+  return response.data
+}
+
+export async function getActivity(limit = 50): Promise<ActivityResponse> {
+  const response = await api.get<ActivityResponse>('/api/v1/activity/', {
+    params: { limit },
+  })
+  return response.data
+}
+
+export async function ingestArxiv(maxResults = 10): Promise<unknown> {
+  const response = await api.get('/api/v1/ingestion/arxiv', {
+    params: { max_results: maxResults },
+    timeout: 120000,
+  })
+  return response.data
+}
+
+export async function ingestOpenai(maxResults = 10): Promise<unknown> {
+  const response = await api.get('/api/v1/ingestion/openai', {
+    params: { max_results: maxResults },
+    timeout: 120000,
+  })
+  return response.data
+}
+
+// ---------------------------------------------------------------------------
+// GitHub monitoring. Only three routes are used: the overview, sync, and
+// settings. The overview already carries stats, settings, repositories, and
+// events, so the page never calls /stats, /repositories, or /events.
+// ---------------------------------------------------------------------------
+
+export const GITHUB_FREQUENCIES = [15, 60, 360, 1440] as const
+export type GithubFrequency = (typeof GITHUB_FREQUENCIES)[number]
+
+export const GITHUB_CATEGORY_KEYS = [
+  'repositories',
+  'releases',
+  'commits',
+  'issues',
+  'pull_requests',
+  'ci_failures',
+  'security_advisories',
+] as const
+export type GithubCategoryKey = (typeof GITHUB_CATEGORY_KEYS)[number]
+export type GithubCategories = Record<GithubCategoryKey, boolean>
+
+export const GITHUB_EVENT_CATEGORIES = [
+  'release',
+  'issue',
+  'ci_failure',
+  'commit',
+  'pull_request',
+] as const
+export type GithubEventCategory = (typeof GITHUB_EVENT_CATEGORIES)[number]
+
+export const GITHUB_EVENTS_LIMIT = { min: 1, max: 200, default: 50 } as const
+
+export type GithubStats = {
+  repositories_monitored: number
+  new_releases: number
+  open_issues: number
+  failed_ci_workflows: number
+}
+
+export type GithubSettings = {
+  id: number
+  enabled: boolean
+  frequency_minutes: number
+  categories: Partial<Record<string, boolean>>
+  last_sync_at: string | null
+  updated_at: string | null
+}
+
+export type GithubSettingsUpdate = {
+  enabled: boolean
+  frequency_minutes: number
+  categories: GithubCategories
+}
+
+export type GithubRepository = {
+  id: number
+  github_id: number
+  full_name: string
+  name: string
+  description: string | null
+  html_url: string
+  language: string | null
+  stars: number
+  forks: number
+  is_private: boolean
+  is_monitored: boolean
+  github_updated_at: string | null
+  created_at: string
+}
+
+export type GithubEvent = {
+  id: number
+  event_type: string
+  repo_full_name: string
+  external_id: string
+  title: string
+  body: string | null
+  url: string | null
+  status: string | null
+  created_at_github: string | null
+  created_at: string
+}
+
+export type GithubOverview = {
+  stats: GithubStats
+  settings: GithubSettings
+  repositories: GithubRepository[]
+  repositories_count: number
+  events: GithubEvent[]
+  events_count: number
+}
+
+export type GithubSyncWarning = {
+  repository?: string
+  category?: string
+  error?: string
+}
+
+export type GithubSyncResult = {
+  status?: string
+  repositories_checked?: number
+  events_fetched?: number
+  new_events_saved?: number
+  warnings?: GithubSyncWarning[]
+}
+
+export function isGithubFrequency(value: number): value is GithubFrequency {
+  return (GITHUB_FREQUENCIES as readonly number[]).includes(value)
+}
+
+export function clampGithubEventsLimit(value: number): number {
+  if (!Number.isFinite(value)) return GITHUB_EVENTS_LIMIT.default
+  return Math.min(GITHUB_EVENTS_LIMIT.max, Math.max(GITHUB_EVENTS_LIMIT.min, Math.round(value)))
+}
+
+/** Returns a message when the settings body would be rejected, otherwise null. */
+export function githubSettingsError(input: {
+  enabled: unknown
+  frequency_minutes: unknown
+  categories: Partial<Record<string, unknown>> | null | undefined
+}): string | null {
+  if (typeof input.enabled !== 'boolean') return 'Monitoring must be on or off.'
+  if (typeof input.frequency_minutes !== 'number' || !isGithubFrequency(input.frequency_minutes)) {
+    return 'Choose a sync frequency: 15 minutes, 1 hour, 6 hours, or 24 hours.'
+  }
+  const missing = GITHUB_CATEGORY_KEYS.filter((key) => typeof input.categories?.[key] !== 'boolean')
+  if (missing.length > 0) return `Every category needs an on or off value. Missing: ${missing.join(', ')}.`
+  return null
+}
+
+/** Error text for GitHub actions, including the reason FastAPI gives when it has one. */
+export function githubErrorMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    if (error.code === 'ECONNABORTED') return 'The request timed out.'
+    const detail: unknown = error.response?.data?.detail
+    if (typeof detail === 'string' && detail) return `${apiErrorMessage(error)} ${detail}`
+    if (Array.isArray(detail) && typeof detail[0]?.msg === 'string') {
+      return `${apiErrorMessage(error)} ${detail[0].msg}`
+    }
+    return apiErrorMessage(error)
+  }
+  if (error instanceof Error && error.message) return error.message
+  return 'The GitHub request failed.'
+}
+
+export async function getGithubOverview(
+  options: { eventsLimit?: number; category?: string | null } = {},
+): Promise<GithubOverview> {
+  const params: { events_limit: number; category?: string } = {
+    events_limit: clampGithubEventsLimit(options.eventsLimit ?? GITHUB_EVENTS_LIMIT.default),
+  }
+  if (options.category) params.category = options.category
+  const response = await api.get<GithubOverview>('/api/v1/github', { params })
+  return response.data
+}
+
+/** A sync walks every repository on GitHub, so it can take most of a minute. */
+export async function syncGithub(): Promise<GithubSyncResult> {
+  const response = await api.post<GithubSyncResult>('/api/v1/github/sync', undefined, {
+    timeout: 180000,
+  })
+  return response.data
+}
+
+export async function updateGithubSettings(settings: GithubSettingsUpdate): Promise<unknown> {
+  const problem = githubSettingsError(settings)
+  if (problem) throw new Error(problem)
+  // Rebuild the body so exactly the seven category keys are sent.
+  const categories = Object.fromEntries(
+    GITHUB_CATEGORY_KEYS.map((key) => [key, settings.categories[key]]),
+  ) as GithubCategories
+  const response = await api.put('/api/v1/github/settings', {
+    enabled: settings.enabled,
+    frequency_minutes: settings.frequency_minutes,
+    categories,
+  })
+  return response.data
+}
