@@ -1,3 +1,5 @@
+import { githubTypeLabel } from '@/lib/github'
+
 export function formatTimestamp(iso: string | null | undefined): string {
   if (!iso) return '—'
   const date = new Date(iso)
@@ -35,6 +37,12 @@ const sourceTokens: Record<string, string> = {
 }
 
 export function formatSourceName(name: string): string {
+  // GitHub discoveries are named "github:<event type>", e.g. "github:ci_failure".
+  const github = /^github:(.*)$/i.exec(name.trim())
+  if (github) {
+    const label = githubTypeLabel(github[1].trim().toLowerCase())
+    return `GitHub ${label.startsWith('CI') ? label : label.charAt(0).toLowerCase() + label.slice(1)}`
+  }
   return name
     .split(/[_-]+/)
     .filter(Boolean)

@@ -256,7 +256,7 @@ function eventToDiscovery(event: ActivityEvent): LiveDiscovery {
     importance: asImportance(event.meta?.importance) ?? 'medium',
     relevance_score: typeof event.meta?.relevance_score === 'number' ? event.meta.relevance_score : 0,
     theme_ids: [],
-    category: 'AI Research',
+    category: null,
     url: String(event.meta?.url ?? '#'),
     published_at: event.timestamp,
     discovered_at: event.timestamp,

@@ -7,7 +7,7 @@ import { LoadError, LoadingLine } from '@/components/intelligence/load-state'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { POLL_INTERVAL_MS, useSentinelData } from '@/context/sentinel-data'
-import { sortDiscoveries } from '@/lib/discoveries'
+import { discoverySourceGroup, sortDiscoveries, type DiscoverySourceGroup } from '@/lib/discoveries'
 import { formatTimestamp } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { Importance } from '@/services/api'
@@ -15,6 +15,17 @@ import type { Importance } from '@/services/api'
 const importanceFilters = ['all', 'high', 'medium', 'low'] as const
 type ImportanceFilter = (typeof importanceFilters)[number]
 type SortMode = 'newest' | 'importance'
+type SourceFilter = 'all' | DiscoverySourceGroup
+
+const sourceFilters: { value: SourceFilter; label: string }[] = [
+  { value: 'all', label: 'All sources' },
+  { value: 'news', label: 'News' },
+  { value: 'github', label: 'GitHub' },
+]
+
+function readSource(value: string | null): SourceFilter {
+  return value === 'news' || value === 'github' ? value : 'all'
+}
 
 function isImportance(value: string | null): value is Importance {
   return value === 'high' || value === 'medium' || value === 'low'
@@ -36,6 +47,7 @@ export function FeedPage() {
   const [query, setQuery] = useState('')
   const importance = readImportance(params.get('importance'))
   const themeId = readThemeId(params.get('theme'))
+  const source = readSource(params.get('source'))
   const [sort, setSort] = useState<SortMode>('newest')
 
   function patchParams(update: (next: URLSearchParams) => void) {
@@ -48,6 +60,13 @@ export function FeedPage() {
     patchParams((next) => {
       if (value === 'all') next.delete('importance')
       else next.set('importance', value)
+    })
+  }
+
+  function selectSource(value: SourceFilter) {
+    patchParams((next) => {
+      if (value === 'all') next.delete('source')
+      else next.set('source', value)
     })
   }
 
@@ -65,21 +84,35 @@ export function FeedPage() {
   }
 
   const total = discoveries.data?.count ?? 0
+  const sourceCounts = useMemo(() => {
+    const counts: Record<SourceFilter, number> = { all: 0, news: 0, github: 0 }
+    for (const item of discoveries.data?.discoveries ?? []) {
+      counts.all += 1
+      counts[discoverySourceGroup(item)] += 1
+    }
+    return counts
+  }, [discoveries.data])
+
   const items = useMemo(() => {
-    const source = discoveries.data?.discoveries ?? []
+    const all = discoveries.data?.discoveries ?? []
     const q = query.trim().toLowerCase()
-    const filtered = source.filter((item) => {
+    const filtered = all.filter((item) => {
+      if (source !== 'all' && discoverySourceGroup(item) !== source) return false
       if (importance !== 'all' && item.importance !== importance) return false
       if (themeId !== 'all' && !item.theme_ids.includes(themeId)) return false
-      if (q && !`${item.title} ${item.summary} ${item.source_name} ${item.category}`.toLowerCase().includes(q)) {
+      if (
+        q &&
+        !`${item.title} ${item.summary} ${item.source_name} ${item.category ?? ''}`.toLowerCase().includes(q)
+      ) {
         return false
       }
       return true
     })
     return sortDiscoveries(filtered, sort)
-  }, [discoveries.data, query, importance, themeId, sort])
+  }, [discoveries.data, query, source, importance, themeId, sort])
 
-  const filtersActive = importance !== 'all' || themeId !== 'all' || query.trim().length > 0
+  const filtersActive =
+    source !== 'all' || importance !== 'all' || themeId !== 'all' || query.trim().length > 0
   const waiting = discoveries.loading && !discoveries.data
   const failed = Boolean(discoveries.error) && !discoveries.data
   const activeThemeName = themeId === 'all' ? null : themeName(themeId)
@@ -124,6 +157,13 @@ export function FeedPage() {
           aria-label="Filter discoveries"
           className="h-8 w-full max-w-sm border border-line bg-transparent px-3 text-[12px] outline-none placeholder:text-muted focus:border-accent"
         />
+        <div role="group" aria-label="Source" className="flex flex-wrap gap-1.5">
+          {sourceFilters.map((item) => (
+            <FilterChip key={item.value} active={source === item.value} onClick={() => selectSource(item.value)}>
+              {discoveries.data ? `${item.label} · ${sourceCounts[item.value]}` : item.label}
+            </FilterChip>
+          ))}
+        </div>
         {themes.loading && !themes.data ? (
           <LoadingLine label="Loading themes…" />
         ) : themes.error && !themes.data ? (
@@ -166,6 +206,7 @@ export function FeedPage() {
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-[10px] tracking-[0.12em] uppercase text-muted">
               {filtersActive ? `${items.length} of ${total} shown` : `${items.length} shown`}
+              {source !== 'all' ? ` · ${source === 'github' ? 'GitHub' : 'news'} only` : ''}
               {activeThemeName ? ` · theme ${activeThemeName}` : ''}
               {importance !== 'all' ? ` · ${importance}` : ''}
               {query.trim() ? ` · search` : ''}
@@ -182,8 +223,8 @@ export function FeedPage() {
           </div>
           {themeId !== 'all' && items.length < total && (
             <p className="mb-3 text-[12px] leading-5 text-muted">
-              Theme filter is hiding newer OpenAI items that are not tagged {activeThemeName}. Choose All themes
-              to see the full feed.
+              The theme filter hides items that are not tagged {activeThemeName}. Choose All themes to see
+              the full feed.
             </p>
           )}
           <Card>
@@ -193,7 +234,9 @@ export function FeedPage() {
               emptyLabel={
                 discoveries.data?.count === 0
                   ? 'No discoveries yet. The monitor saves items after the next run.'
-                  : 'No discoveries match these filters.'
+                  : source === 'github' && sourceCounts.github === 0
+                    ? 'No GitHub discoveries yet. Run Analyze with AI on the GitHub page.'
+                    : 'No discoveries match these filters.'
               }
             />
           </Card>

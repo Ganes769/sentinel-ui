@@ -47,7 +47,8 @@ export type LiveDiscovery = {
   importance: Importance
   relevance_score: number
   theme_ids: number[]
-  category: string
+  /** News items carry a topic, GitHub items a severity or event type. Some rows have none. */
+  category: string | null
   url: string
   published_at: string
   discovered_at: string
@@ -151,7 +152,7 @@ export async function ingestOpenai(maxResults = 10): Promise<unknown> {
 }
 
 // ---------------------------------------------------------------------------
-// GitHub monitoring. Only three routes are used: the overview, sync, and
+// GitHub monitoring. Four routes are used: the overview, sync, analyze, and
 // settings. The overview already carries stats, settings, repositories, and
 // events, so the page never calls /stats, /repositories, or /events.
 // ---------------------------------------------------------------------------
@@ -172,11 +173,12 @@ export type GithubCategoryKey = (typeof GITHUB_CATEGORY_KEYS)[number]
 export type GithubCategories = Record<GithubCategoryKey, boolean>
 
 export const GITHUB_EVENT_CATEGORIES = [
+  'ci_failure',
   'release',
   'issue',
-  'ci_failure',
-  'commit',
   'pull_request',
+  'security_advisory',
+  'commit',
 ] as const
 export type GithubEventCategory = (typeof GITHUB_EVENT_CATEGORIES)[number]
 
@@ -256,6 +258,14 @@ export type GithubSyncResult = {
   warnings?: GithubSyncWarning[]
 }
 
+export type GithubAnalyzeResult = {
+  status?: string
+  sync?: GithubSyncResult | null
+  events_analyzed?: number
+  discoveries_saved?: number
+  errors?: unknown[]
+}
+
 export function isGithubFrequency(value: number): value is GithubFrequency {
   return (GITHUB_FREQUENCIES as readonly number[]).includes(value)
 }
@@ -312,6 +322,30 @@ export async function syncGithub(): Promise<GithubSyncResult> {
     timeout: 180000,
   })
   return response.data
+}
+
+let githubAnalysisInFlight: Promise<GithubAnalyzeResult> | null = null
+
+/** The analysis that is running right now, if any. Survives leaving and reopening the page. */
+export function currentGithubAnalysis(): Promise<GithubAnalyzeResult> | null {
+  return githubAnalysisInFlight
+}
+
+/**
+ * Sync, then have Ollama analyze the new events and save discoveries. Ollama is
+ * slow, so the timeout is long, and a second call while one is running joins it
+ * instead of starting another run.
+ */
+export function analyzeGithub(): Promise<GithubAnalyzeResult> {
+  if (githubAnalysisInFlight) return githubAnalysisInFlight
+  const request = api
+    .post<GithubAnalyzeResult>('/api/v1/github/analyze', undefined, { timeout: 600000 })
+    .then((response) => response.data)
+    .finally(() => {
+      githubAnalysisInFlight = null
+    })
+  githubAnalysisInFlight = request
+  return request
 }
 
 export async function updateGithubSettings(settings: GithubSettingsUpdate): Promise<unknown> {

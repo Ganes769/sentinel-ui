@@ -3,7 +3,9 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Sheet } from '@/components/ui/sheet'
 import { useApp } from '@/context/app-context'
 import { useSentinelData } from '@/context/sentinel-data'
+import { discoveryCategoryLabel, githubDiscoveryKind } from '@/lib/discoveries'
 import { formatRelevance, formatSourceName, formatTimestamp } from '@/lib/format'
+import { githubEventBadgeClass, githubTypeLabel } from '@/lib/github'
 import { categoryColor, importanceMeta } from '@/lib/presentation'
 import { cn } from '@/lib/utils'
 import type { Category } from '@/types'
@@ -14,6 +16,8 @@ export function DiscoverySheet() {
   const discovery = selectedDiscovery
 
   const themes = discovery?.theme_ids.map((id) => themeName(id)) ?? []
+  const githubKind = discovery ? githubDiscoveryKind(discovery.source_name) : null
+  const category = discovery ? discoveryCategoryLabel(discovery) : null
   const relevance = discovery ? Math.min(100, Math.round(discovery.relevance_score * (discovery.relevance_score <= 1 ? 100 : 1))) : 0
   const barColor = discovery
     ? categoryColor[discovery.category as Category] ?? '#A8A79E'
@@ -34,7 +38,10 @@ export function DiscoverySheet() {
             <Badge className={importanceMeta[discovery.importance].badge}>
               {importanceMeta[discovery.importance].label}
             </Badge>
-            <Badge className="border-line text-muted">{discovery.category}</Badge>
+            {githubKind !== null && (
+              <Badge className={githubEventBadgeClass(githubKind)}>GitHub · {githubTypeLabel(githubKind)}</Badge>
+            )}
+            {category && <Badge className="border-line text-muted">{category}</Badge>}
             <span className="text-[11px] tracking-[0.08em] uppercase text-muted">
               {formatRelevance(discovery.relevance_score)} relevance
             </span>
@@ -93,7 +100,7 @@ export function DiscoverySheet() {
               rel="noreferrer"
               className={cn(buttonVariants({ variant: 'secondary' }))}
             >
-              Open source
+              {githubKind !== null ? 'Open on GitHub' : 'Open source'}
             </a>
           </div>
         </div>

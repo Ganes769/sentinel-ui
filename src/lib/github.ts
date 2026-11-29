@@ -18,11 +18,12 @@ export const githubCategoryLabel: Record<GithubCategoryKey, string> = {
 }
 
 export const githubEventCategoryLabel: Record<GithubEventCategory, string> = {
+  ci_failure: 'CI failures',
   release: 'Releases',
   issue: 'Issues',
-  ci_failure: 'CI failures',
-  commit: 'Commits',
   pull_request: 'Pull requests',
+  security_advisory: 'Security advisories',
+  commit: 'Commits',
 }
 
 const eventTypeLabels: Record<string, string> = {
@@ -31,6 +32,7 @@ const eventTypeLabels: Record<string, string> = {
   ci_failure: 'CI failure',
   commit: 'Commit',
   pull_request: 'Pull request',
+  security_advisory: 'Security advisory',
 }
 
 /** Readable label for an event_type or category key, including ones not listed above. */
@@ -43,7 +45,9 @@ export function githubTypeLabel(value: string): string {
 }
 
 export function githubEventBadgeClass(eventType: string): string {
-  if (eventType === 'ci_failure') return 'border-accent/40 bg-transparent text-accent'
+  if (eventType === 'ci_failure' || eventType === 'security_advisory') {
+    return 'border-accent/40 bg-transparent text-accent'
+  }
   if (eventType === 'commit') return 'border-line bg-transparent text-muted'
   return 'border-line bg-transparent text-ink'
 }

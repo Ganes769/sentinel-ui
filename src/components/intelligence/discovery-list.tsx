@@ -1,6 +1,8 @@
 import { Badge } from '@/components/ui/badge'
 import { useApp } from '@/context/app-context'
+import { discoveryCategoryLabel, githubDiscoveryKind } from '@/lib/discoveries'
 import { formatRelative, formatRelevance, formatSourceName } from '@/lib/format'
+import { githubEventBadgeClass, githubTypeLabel } from '@/lib/github'
 import { importanceMeta } from '@/lib/presentation'
 import { cn } from '@/lib/utils'
 import type { LiveDiscovery } from '@/services/api'
@@ -30,6 +32,8 @@ export function DiscoveryList({
         const active = selectedDiscovery?.id === item.id
         const themes = item.theme_ids.map((id) => themeName(id))
         const meta = importanceMeta[item.importance]
+        const githubKind = githubDiscoveryKind(item.source_name)
+        const category = discoveryCategoryLabel(item)
         return (
           <li key={item.id} className="border-t border-line first:border-t-0">
             <div className={cn('flex items-stretch', active && 'bg-white/[0.03]')}>
@@ -42,7 +46,14 @@ export function DiscoveryList({
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-2">
                     <Badge className={meta.badge}>{meta.label}</Badge>
-                    <span className="text-[10px] tracking-[0.1em] uppercase text-muted">{item.category}</span>
+                    {githubKind !== null && (
+                      <Badge className={githubEventBadgeClass(githubKind)}>
+                        GitHub · {githubTypeLabel(githubKind)}
+                      </Badge>
+                    )}
+                    {category && (
+                      <span className="text-[10px] tracking-[0.1em] uppercase text-muted">{category}</span>
+                    )}
                     <span className="text-[10px] tracking-[0.08em] uppercase text-muted">
                       Saved {formatRelative(item.discovered_at || item.published_at)}
                     </span>

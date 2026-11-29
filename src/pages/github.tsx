@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
-import { ArrowLeft, ArrowUpRight, RefreshCw } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowLeft, ArrowUpRight, LoaderCircle, RefreshCw, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { GithubEventFeed } from '@/components/github/event-feed'
 import { GithubRepositoryList } from '@/components/github/repository-list'
@@ -9,6 +9,7 @@ import { LoadError, LoadingLine } from '@/components/intelligence/load-state'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { useApp } from '@/context/app-context'
+import { useSentinelData } from '@/context/sentinel-data'
 import { formatRelative, formatTimestamp } from '@/lib/format'
 import { githubEventCategoryLabel, githubTypeLabel } from '@/lib/github'
 import { GITHUB_POLL_INTERVAL_MS, useGithubOverview } from '@/lib/use-github-overview'
@@ -17,9 +18,12 @@ import {
   API_BASE_URL,
   GITHUB_EVENT_CATEGORIES,
   GITHUB_EVENTS_LIMIT,
+  analyzeGithub,
+  currentGithubAnalysis,
   githubErrorMessage,
   syncGithub,
   updateGithubSettings,
+  type GithubAnalyzeResult,
   type GithubEventCategory,
   type GithubSettingsUpdate,
   type GithubStats,
@@ -35,6 +39,33 @@ const statCards: { key: keyof GithubStats; label: string; category?: GithubEvent
   { key: 'failed_ci_workflows', label: 'Failed CI workflows', category: 'ci_failure' },
 ]
 
+type AnalysisOutcome = { ok: true; result: GithubAnalyzeResult } | { ok: false; message: string }
+type AnalysisAlert = { title: string; messages: string[] }
+
+function settleAnalysis(request: Promise<GithubAnalyzeResult>): Promise<AnalysisOutcome> {
+  return request.then(
+    (result) => ({ ok: true as const, result }),
+    (error: unknown) => ({ ok: false as const, message: githubErrorMessage(error) }),
+  )
+}
+
+/** The agent's errors array as readable lines, whatever shape each entry has. */
+function analysisErrors(result: GithubAnalyzeResult): string[] {
+  return (result.errors ?? []).map((entry) => {
+    if (typeof entry === 'string') return entry
+    if (entry && typeof entry === 'object') {
+      const record = entry as Record<string, unknown>
+      const text = record.error ?? record.message ?? record.detail
+      if (typeof text === 'string' && text) return text
+    }
+    return JSON.stringify(entry) ?? String(entry)
+  })
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`
+}
+
 function readCategory(value: string | null): GithubEventCategory | null {
   return (GITHUB_EVENT_CATEGORIES as readonly string[]).includes(value ?? '')
     ? (value as GithubEventCategory)
@@ -48,6 +79,7 @@ function readLimit(value: string | null): number {
 
 export function GithubPage() {
   const { notify } = useApp()
+  const { refresh: refreshSentinel } = useSentinelData()
   const [params, setParams] = useSearchParams()
   const category = readCategory(params.get('category'))
   const eventsLimit = readLimit(params.get('limit'))
@@ -59,6 +91,10 @@ export function GithubPage() {
   const [syncError, setSyncError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  // An analysis keeps running if you leave this page, so pick it up again on return.
+  const [analyzing, setAnalyzing] = useState(() => currentGithubAnalysis() !== null)
+  const [analysis, setAnalysis] = useState<GithubAnalyzeResult | null>(null)
+  const [analysisAlert, setAnalysisAlert] = useState<AnalysisAlert | null>(null)
 
   function patchParams(update: (next: URLSearchParams) => void) {
     const next = new URLSearchParams(params)
@@ -85,8 +121,64 @@ export function GithubPage() {
     })
   }
 
+  const showAnalysis = useCallback(
+    (outcome: AnalysisOutcome) => {
+      setAnalyzing(false)
+      if (!outcome.ok) {
+        setAnalysisAlert({ title: 'AI analysis failed', messages: [outcome.message] })
+        return
+      }
+      const { result } = outcome
+      const errors = analysisErrors(result)
+      setAnalysis(result)
+      if (result.sync) setSyncResult(result.sync)
+      if (result.status === 'failed') {
+        setAnalysisAlert({
+          title: 'AI analysis failed',
+          messages: errors.length > 0 ? errors : ['The agent reported a failure without any detail.'],
+        })
+      } else if (errors.length > 0) {
+        setAnalysisAlert({
+          title: `AI analysis finished with ${plural(errors.length, 'error', 'errors')}`,
+          messages: errors,
+        })
+      }
+      // The analysis starts with a sync, so the overview has changed too.
+      void refresh()
+    },
+    [refresh],
+  )
+
+  useEffect(() => {
+    const pending = currentGithubAnalysis()
+    if (!pending) return
+    let active = true
+    void settleAnalysis(pending).then((outcome) => {
+      if (active) showAnalysis(outcome)
+    })
+    return () => {
+      active = false
+    }
+  }, [showAnalysis])
+
+  async function analyze() {
+    if (analyzing || syncing) return
+    setAnalyzing(true)
+    setAnalysisAlert(null)
+    const outcome = await settleAnalysis(analyzeGithub())
+    // New discoveries belong in the feed and Live Activity straight away.
+    refreshSentinel()
+    if (outcome.ok && outcome.result.status !== 'failed') {
+      const saved = outcome.result.discoveries_saved ?? 0
+      notify(`AI analysis finished · ${plural(saved, 'discovery', 'discoveries')} saved`)
+    } else {
+      notify('AI analysis failed')
+    }
+    showAnalysis(outcome)
+  }
+
   async function sync() {
-    if (syncing) return
+    if (syncing || analyzing) return
     setSyncing(true)
     setSyncError(null)
     try {
@@ -161,12 +253,54 @@ export function GithubPage() {
             </p>
           )}
         </div>
-        <Button size="sm" disabled={syncing || waiting} onClick={() => void sync()}>
-          <RefreshCw className={cn('size-3.5', syncing && 'animate-spin')} />
-          {syncing ? 'Syncing…' : 'Sync now'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={syncing || analyzing || waiting}
+            onClick={() => void sync()}
+          >
+            <RefreshCw className={cn('size-3.5', syncing && 'animate-spin')} />
+            {syncing ? 'Syncing…' : 'Sync now'}
+          </Button>
+          <Button size="sm" disabled={analyzing || syncing || waiting} onClick={() => void analyze()}>
+            {analyzing ? <LoaderCircle className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+            {analyzing ? 'Analyzing…' : 'Analyze with AI'}
+          </Button>
+        </div>
       </header>
 
+      {analyzing && (
+        <p role="status" className="mb-4 flex items-start gap-2 text-[12px] leading-5 text-muted">
+          <LoaderCircle className="mt-0.5 size-3.5 shrink-0 animate-spin text-accent" />
+          <span>
+            <span className="text-ink">Analyzing GitHub events with Ollama…</span> This syncs first, then
+            analyzes the new events. It can take a minute or more, and keeps running if you leave this page.
+          </span>
+        </p>
+      )}
+      {analysisAlert && !analyzing && (
+        <div role="alert" className="mb-4 border border-accent/40 bg-card px-4 py-3">
+          <div className="flex items-start justify-between gap-3">
+            <p className="text-[12px] font-medium text-accent">{analysisAlert.title}</p>
+            <button
+              type="button"
+              onClick={() => setAnalysisAlert(null)}
+              className="shrink-0 cursor-pointer text-[10px] tracking-[0.1em] uppercase text-muted hover:text-ink"
+            >
+              Dismiss
+            </button>
+          </div>
+          <ul className="mt-2 flex flex-col gap-1.5">
+            {analysisAlert.messages.map((message, index) => (
+              <li key={index} className="text-[12px] leading-5 break-words text-ink">
+                {message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {analysis && !analyzing && <AnalysisSummary result={analysis} />}
       {syncing && (
         <p role="status" className="mb-4 text-[12px] leading-5 text-muted">
           Syncing with GitHub. This checks every repository and can take up to a minute.
@@ -315,6 +449,36 @@ export function GithubPage() {
         </>
       )}
     </motion.div>
+  )
+}
+
+function AnalysisSummary({ result }: { result: GithubAnalyzeResult }) {
+  const parts = [
+    result.status ? `Status ${result.status}` : null,
+    result.events_analyzed !== undefined ? `${plural(result.events_analyzed, 'event', 'events')} analyzed` : null,
+    result.discoveries_saved !== undefined
+      ? `${plural(result.discoveries_saved, 'discovery', 'discoveries')} saved`
+      : null,
+  ].filter(Boolean)
+
+  return (
+    <Card className="mb-4 px-4 py-3">
+      <p className="text-[10px] tracking-[0.12em] uppercase text-muted">Last AI analysis from this page</p>
+      <p className="mt-1.5 text-[12px] leading-5 text-ink">{parts.join(' · ') || 'Analysis finished.'}</p>
+      {result.status !== 'failed' && result.events_analyzed === 0 && (result.errors ?? []).length === 0 && (
+        <p className="mt-1 text-[12px] leading-5 text-muted">
+          There were no new events for Ollama to analyze.
+        </p>
+      )}
+      <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] tracking-[0.1em] uppercase">
+        <Link to="/feed?source=github" className="text-accent hover:text-ink">
+          GitHub discoveries in the feed
+        </Link>
+        <Link to="/activity" className="text-muted hover:text-ink">
+          Live Activity
+        </Link>
+      </p>
+    </Card>
   )
 }
 

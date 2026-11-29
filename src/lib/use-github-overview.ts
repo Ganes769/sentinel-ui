@@ -33,9 +33,27 @@ export function useGithubOverview({
   const requestId = useRef(0)
   const key = `${eventsLimit}|${category ?? ''}`
 
+  // refresh() reads the query from here, so a refresh that fires after a slow
+  // sync or analysis uses the filter on screen now, not the one from when it began.
+  const query = useRef({ eventsLimit, category, key })
+  useEffect(() => {
+    query.current = { eventsLimit, category, key }
+  }, [eventsLimit, category, key])
+
+  // A slow action can finish after its page has closed. Nothing is listening then, so skip the request.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
   /** Resolves false only when this request failed. */
   const refresh = useCallback((): Promise<boolean> => {
+    if (!mounted.current) return Promise.resolve(true)
     const id = ++requestId.current
+    const { eventsLimit, category, key } = query.current
     return getGithubOverview({ eventsLimit, category }).then(
       (data) => {
         // A newer request already started, so let that one decide what shows.
@@ -50,7 +68,7 @@ export function useGithubOverview({
         return false
       },
     )
-  }, [eventsLimit, category, key])
+  }, [])
 
   useEffect(() => {
     void refresh()
@@ -65,7 +83,8 @@ export function useGithubOverview({
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [refresh])
+    // Listing key refetches, and restarts the poll timer, when the limit or category changes.
+  }, [refresh, key])
 
   return {
     ...state,

@@ -91,7 +91,7 @@ export function welcomeMessage(context: ChatContext): ChatMessage {
   const count = context.discoveries?.count ?? 0
   const status = context.agent?.agent_status ?? 'unknown'
   return createAssistantMessage(
-    `I am Sentinel. Right now the agent is ${status}, and I am holding ${count} discoveries from OpenAI news and arXiv. Ask for a brief, high-importance items, themes, or the last run.`,
+    `I am Sentinel. Right now the agent is ${status}, and I am holding ${count} discoveries from OpenAI news, arXiv, and GitHub. Ask for a brief, high-importance items, themes, or the last run.`,
   )
 }
 
