@@ -4,6 +4,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { AppProvider } from '@/context/app-context'
 import { SentinelDataProvider } from '@/context/sentinel-data'
 import { ActivityPage } from '@/pages/activity'
+import { AskPage } from '@/pages/ask'
 import { ConnectionsPage } from '@/pages/connections'
 import { FeedPage } from '@/pages/feed'
 import { GithubPage } from '@/pages/github'
@@ -26,6 +27,7 @@ export default function App() {
               <Route element={<AppShell />}>
                 <Route index element={<OverviewPage />} />
                 <Route path="feed" element={<FeedPage />} />
+                <Route path="ask" element={<AskPage />} />
                 <Route path="activity" element={<ActivityPage />} />
                 <Route path="reports" element={<ReportsPage />} />
                 <Route path="sources" element={<SourcesPage />} />

@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion'
 import { useState } from 'react'
+import { MemorySearch } from '@/components/memory/memory-search'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { useApp } from '@/context/app-context'
@@ -22,9 +23,16 @@ export function MemoryPage() {
       <header className="mb-5">
         <h1 className="text-[clamp(24px,3vw,32px)] font-semibold tracking-[-0.03em]">Memory</h1>
         <p className="mt-1.5 max-w-xl text-[13px] leading-6 text-muted">
-          Standing context Sentinel uses to decide what is worth your attention.
+          Everything Sentinel has read and remembered, plus the standing context it uses to decide what is
+          worth your attention.
         </p>
       </header>
+
+      <div className="mb-8">
+        <MemorySearch />
+      </div>
+
+      <h2 className="mb-3 text-[10px] tracking-[0.12em] uppercase text-muted">Standing context</h2>
 
       <Card className="mb-4 p-4">
         <form

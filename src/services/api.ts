@@ -362,3 +362,133 @@ export async function updateGithubSettings(settings: GithubSettingsUpdate): Prom
   })
   return response.data
 }
+
+// ---------------------------------------------------------------------------
+// Ask Sentinel (retrieval-augmented chat) and semantic memory.
+// Keep the trailing slashes as written: POSTing without them gets a 307.
+// ---------------------------------------------------------------------------
+
+export type ChatHistoryTurn = {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export type ChatRequest = {
+  question: string
+  /** Previous turns, oldest first. */
+  history?: ChatHistoryTurn[]
+  /** Sources to retrieve, 1-20. The server defaults to 8. */
+  k?: number
+  kind?: string | null
+  /** Only search the last N days. */
+  since_days?: number | null
+}
+
+export type ChatSource = {
+  /** The number the answer cites, as in [1]. */
+  n: number
+  title: string
+  source: string
+  url: string | null
+  similarity: number
+  ref_id: string
+}
+
+export type ChatResponse = {
+  /** Markdown with inline citations such as [1] or [2][3]. */
+  answer: string
+  /** Only the sources the answer actually cites; empty for general chat. */
+  sources: ChatSource[]
+  /** "memory" when the answer cites monitored sources, "general" otherwise. */
+  mode?: 'memory' | 'general'
+}
+
+export type MemoryMetadata = {
+  url?: string
+  category?: string
+  importance?: Importance
+  published_at?: string
+  [key: string]: unknown
+}
+
+export type MemoryItem = {
+  id: number
+  kind: string
+  ref_id: string
+  source_name: string
+  title: string
+  content: string
+  metadata: MemoryMetadata
+  created_at: string
+}
+
+export type MemorySearchResult = MemoryItem & {
+  similarity: number
+}
+
+export type MemorySearchRequest = {
+  query: string
+  /** 1-50, server default 5. */
+  k?: number
+  kind?: string
+  source?: string
+  since_days?: number
+  /** 0-1. */
+  min_similarity?: number
+}
+
+export type MemorySearchResponse = {
+  count: number
+  results: MemorySearchResult[]
+}
+
+export type MemoryListResponse = {
+  count: number
+  memories: MemoryItem[]
+}
+
+/** Prefers the backend's { detail } text (e.g. a 503 when the LLM or embedder is down). */
+export function apiDetailMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    if (error.code === 'ECONNABORTED') return 'The request timed out.'
+    const detail: unknown = error.response?.data?.detail
+    if (typeof detail === 'string' && detail) return detail
+    if (Array.isArray(detail) && typeof detail[0]?.msg === 'string') return detail[0].msg
+  }
+  return apiErrorMessage(error)
+}
+
+/** Answers come from a local LLM and take 3-15 seconds, so allow a generous timeout. */
+export async function sendChat(
+  request: ChatRequest,
+  options: { signal?: AbortSignal } = {},
+): Promise<ChatResponse> {
+  const response = await api.post<ChatResponse>('/api/v1/chat/', request, {
+    timeout: 120000,
+    signal: options.signal,
+  })
+  return response.data
+}
+
+export async function searchMemory(
+  request: MemorySearchRequest,
+  options: { signal?: AbortSignal } = {},
+): Promise<MemorySearchResponse> {
+  const response = await api.post<MemorySearchResponse>('/api/v1/memory/search', request, {
+    timeout: 30000,
+    signal: options.signal,
+  })
+  return response.data
+}
+
+export async function listMemories(
+  options: { kind?: string; limit?: number; signal?: AbortSignal } = {},
+): Promise<MemoryListResponse> {
+  const params: { limit: number; kind?: string } = { limit: options.limit ?? 50 }
+  if (options.kind) params.kind = options.kind
+  const response = await api.get<MemoryListResponse>('/api/v1/memory/', {
+    params,
+    signal: options.signal,
+  })
+  return response.data
+}

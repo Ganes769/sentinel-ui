@@ -34,6 +34,7 @@ export function formatRelevance(score: number): string {
 const sourceTokens: Record<string, string> = {
   openai: 'OpenAI',
   arxiv: 'arXiv',
+  github: 'GitHub',
 }
 
 export function formatSourceName(name: string): string {
@@ -48,6 +49,12 @@ export function formatSourceName(name: string): string {
     .filter(Boolean)
     .map((part) => sourceTokens[part.toLowerCase()] ?? part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ')
+}
+
+/** Cosine similarity (0-1) as a whole-number match percentage. */
+export function formatMatch(similarity: number): string {
+  if (!Number.isFinite(similarity)) return '—'
+  return `${Math.round(Math.min(1, Math.max(0, similarity)) * 100)}% match`
 }
 
 export function titleCaseStatus(status: string): string {

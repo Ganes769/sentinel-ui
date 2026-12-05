@@ -3,6 +3,7 @@ import {
   Brain,
   FileText,
   LayoutDashboard,
+  MessageSquareText,
   Plug,
   Radio,
   Rss,
@@ -21,6 +22,7 @@ export type NavItem = {
 export const primaryNav: NavItem[] = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/feed', label: 'Intelligence Feed', icon: Rss },
+  { to: '/ask', label: 'Ask Sentinel', icon: MessageSquareText },
   { to: '/activity', label: 'Live Activity', icon: Activity },
   { to: '/reports', label: 'Reports', icon: FileText },
   { to: '/sources', label: 'Sources', icon: Radio },
@@ -36,6 +38,7 @@ export const secondaryNav: NavItem[] = [
 export const crumbLabels: Record<string, string> = {
   '/': 'Overview',
   '/feed': 'Intelligence Feed',
+  '/ask': 'Ask Sentinel',
   '/activity': 'Live Activity',
   '/reports': 'Reports',
   '/sources': 'Sources',
