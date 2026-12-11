@@ -492,3 +492,55 @@ export async function listMemories(
   })
   return response.data
 }
+
+// ---------------------------------------------------------------------------
+// Account integrations. Status comes from GET /api/v1/integrations; tokens
+// never reach the browser. Gmail connects through a full-page redirect to
+// Google, so the connect route is a URL to navigate to, not an XHR call.
+// ---------------------------------------------------------------------------
+
+export type IntegrationProviderId = 'gmail' | 'github' | 'google_calendar' | 'google_drive'
+
+export type IntegrationConnectionStatus = 'connected' | 'reconnect_required' | 'disconnected'
+
+export type IntegrationConnection = {
+  provider: IntegrationProviderId
+  status: IntegrationConnectionStatus
+  connected: boolean
+  account_email: string | null
+  scopes: string[]
+  updated_at: string | null
+  /** False when the server is missing the OAuth settings for this provider. */
+  connectable?: boolean
+}
+
+export type IntegrationsResponse = {
+  integrations: IntegrationConnection[]
+}
+
+export async function getIntegrations(): Promise<IntegrationsResponse> {
+  const response = await api.get<IntegrationsResponse>('/api/v1/integrations')
+  return response.data
+}
+
+/** Navigate the whole page here; the backend redirects on to Google's consent screen. */
+export function gmailConnectUrl(): string {
+  return `${API_BASE_URL}/api/gmail/connect`
+}
+
+/** Revokes Google access and deletes stored credentials. Safe to repeat. */
+export async function disconnectGmail(): Promise<IntegrationConnection> {
+  const response = await api.delete<IntegrationConnection>('/api/gmail/disconnect')
+  return response.data
+}
+
+/** Messages for the ?reason= the OAuth callback adds when it redirects back. */
+export const gmailConnectErrorMessage: Record<string, string> = {
+  access_denied: 'Gmail was not connected because access was declined.',
+  insufficient_scope: 'Gmail needs both read and compose permissions. Connect again and allow both.',
+  expired_state: 'The Gmail sign-in took too long. Please try again.',
+  invalid_state: 'That Gmail sign-in link was not valid for this browser. Please start again.',
+  token_exchange_failed: 'Google did not complete the sign-in. Please try again.',
+  authorization_failed: 'Google could not authorize Gmail. Please try again.',
+  server_error: 'Sentinel could not save the Gmail connection. Please try again.',
+}

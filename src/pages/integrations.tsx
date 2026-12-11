@@ -1,9 +1,10 @@
 import { motion } from 'framer-motion'
-import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ComingSoonSheet } from '@/components/integrations/coming-soon-sheet'
 import { IntegrationCard, type IntegrationLiveState } from '@/components/integrations/integration-card'
 import { IntegrationConfigSheet } from '@/components/integrations/integration-config-sheet'
+import { Button } from '@/components/ui/button'
 import { useApp } from '@/context/app-context'
 import {
   createInitialIntegrationState,
@@ -15,6 +16,8 @@ import {
 } from '@/data/integrations'
 import { formatRelative } from '@/lib/format'
 import { useGithubOverview } from '@/lib/use-github-overview'
+import { useGmailConnection } from '@/lib/use-gmail-connection'
+import { gmailConnectErrorMessage } from '@/services/api'
 
 function resolveStatus(
   definition: IntegrationDefinition,
@@ -33,6 +36,8 @@ export function IntegrationsPage() {
   const navigate = useNavigate()
   // GitHub is the one integration with a backend, so its card shows the real overview.
   const github = useGithubOverview({ eventsLimit: 1, category: null })
+  const gmail = useGmailConnection()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [query, setQuery] = useState('')
   const [states, setStates] = useState(createInitialIntegrationState)
   const [configId, setConfigId] = useState<IntegrationId | null>(null)
@@ -49,7 +54,20 @@ export function IntegrationsPage() {
   const configDefinition = integrationsCatalog.find((item) => item.id === configId) ?? null
   const comingSoonDefinition = integrationsCatalog.find((item) => item.id === comingSoonId) ?? null
   const monitoringCount = Object.values(states).filter((item) => item.enabled).length
-  const placeholderCount = integrationsCatalog.length - 1
+  // GitHub and Gmail are real; the rest are placeholders.
+  const placeholderCount = integrationsCatalog.length - 2
+
+  // The Gmail OAuth callback redirects back here with ?integration=gmail&status=…
+  useEffect(() => {
+    if (searchParams.get('integration') !== 'gmail') return
+    const reason = searchParams.get('reason') ?? ''
+    notify(
+      searchParams.get('status') === 'connected'
+        ? 'Gmail connected'
+        : (gmailConnectErrorMessage[reason] ?? 'Gmail could not be connected. Please try again.'),
+    )
+    setSearchParams({}, { replace: true })
+  }, [searchParams, setSearchParams, notify])
 
   const githubStat = (value: number | undefined) => (value === undefined ? '—' : String(value))
   const githubLive: IntegrationLiveState = {
@@ -75,6 +93,77 @@ export function IntegrationsPage() {
         ? 'Loading from the backend…'
         : (github.error ?? 'Could not load GitHub monitoring.'),
     onOpen: () => navigate('/integrations/github'),
+  }
+
+  const gmailStatus = gmail.connection?.status ?? null
+  const gmailConnected = gmailStatus === 'connected'
+  const gmailConnectable = gmail.connection?.connectable !== false
+
+  async function disconnectGmailAccount() {
+    const problem = await gmail.disconnect()
+    notify(problem ? `Gmail was not disconnected. ${problem}` : 'Gmail disconnected and access revoked')
+  }
+
+  const gmailLive: IntegrationLiveState = {
+    badgeLabel: gmail.loading
+      ? 'Checking'
+      : gmail.error && !gmail.connection
+        ? 'Unavailable'
+        : gmailConnected
+          ? 'Connected'
+          : gmailStatus === 'reconnect_required'
+            ? 'Reconnect Needed'
+            : 'Not Connected',
+    badgeClass: gmailConnected
+      ? 'border-accent/40 text-accent'
+      : gmailStatus === 'reconnect_required'
+        ? 'border-line text-ink'
+        : 'border-line text-muted',
+    stats: [
+      { id: 'account', label: 'Connected account', value: gmail.connection?.account_email ?? '—' },
+      { id: 'access', label: 'Access', value: gmailConnected ? 'Read · Compose' : '—' },
+    ],
+    note: gmail.loading
+      ? 'Loading from the backend…'
+      : gmail.error && !gmail.connection
+        ? gmail.error
+        : !gmailConnectable
+          ? 'Google sign-in is not configured on the server'
+          : gmailStatus === 'reconnect_required'
+            ? 'Google access expired or was revoked · Reconnect to continue'
+            : gmailConnected
+              ? 'Connected through Google OAuth · Tokens stay on the server'
+              : 'Connect with Google to let Sentinel work with your mail',
+    onOpen: () => setConfigId('gmail'),
+    actions: (
+      <>
+        <Button variant="secondary" size="sm" onClick={() => setConfigId('gmail')}>
+          Configure
+        </Button>
+        {gmailConnected ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void disconnectGmailAccount()}
+            disabled={gmail.busy !== null}
+          >
+            {gmail.busy === 'disconnecting' ? 'Disconnecting…' : 'Disconnect Gmail'}
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            onClick={gmail.connect}
+            disabled={gmail.loading || gmail.busy !== null || !gmailConnectable}
+          >
+            {gmail.busy === 'connecting'
+              ? 'Redirecting…'
+              : gmailStatus === 'reconnect_required'
+                ? 'Reconnect Gmail'
+                : 'Connect Gmail'}
+          </Button>
+        )}
+      </>
+    ),
   }
 
   function setEnabled(id: IntegrationId, enabled: boolean) {
@@ -116,8 +205,8 @@ export function IntegrationsPage() {
             Personal Integrations
           </h1>
           <p className="mt-1.5 max-w-2xl text-[13px] leading-6 text-muted">
-            GitHub is live from the Sentinel backend. Calendar, Gmail, jobs, fintech, and weather are
-            placeholder controls that do not connect to a real account yet. {monitoringCount} of{' '}
+            GitHub and Gmail are live from the Sentinel backend. Calendar, jobs, fintech, and weather
+            are placeholder controls that do not connect to a real account yet. {monitoringCount} of{' '}
             {placeholderCount} placeholders marked for monitoring on this device.
           </p>
         </div>
@@ -142,7 +231,13 @@ export function IntegrationsPage() {
               onToggleEnabled={(enabled) => setEnabled(definition.id, enabled)}
               onConfigure={() => setConfigId(definition.id)}
               onConnect={() => setComingSoonId(definition.id)}
-              live={definition.id === 'github' ? githubLive : undefined}
+              live={
+                definition.id === 'github'
+                  ? githubLive
+                  : definition.id === 'gmail'
+                    ? gmailLive
+                    : undefined
+              }
             />
           ))}
         </div>
@@ -161,6 +256,10 @@ export function IntegrationsPage() {
         onConnect={() => {
           if (!configId) return
           setConfigId(null)
+          if (configId === 'gmail') {
+            if (!gmailConnected) gmail.connect()
+            return
+          }
           setComingSoonId(configId)
         }}
       />

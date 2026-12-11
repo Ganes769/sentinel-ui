@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -18,6 +19,8 @@ export type IntegrationLiveState = {
   stats: IntegrationStat[]
   note: string
   onOpen: () => void
+  /** Replaces the default "Open monitoring" button, e.g. Connect / Disconnect. */
+  actions?: ReactNode
 }
 
 export function IntegrationCard({
@@ -75,7 +78,9 @@ export function IntegrationCard({
           {stats.map((stat) => (
             <div key={stat.id} className="min-w-0">
               <dt className="text-[10px] tracking-[0.1em] uppercase text-muted">{stat.label}</dt>
-              <dd className="mt-1 text-[13px] font-medium tabular-nums text-ink">{stat.value}</dd>
+              <dd className="mt-1 truncate text-[13px] font-medium tabular-nums text-ink" title={stat.value}>
+                {stat.value}
+              </dd>
             </div>
           ))}
         </dl>
@@ -105,9 +110,11 @@ export function IntegrationCard({
 
       <div className="mt-auto flex flex-wrap gap-2 pt-4">
         {live ? (
-          <Button size="sm" onClick={live.onOpen}>
-            Open monitoring
-          </Button>
+          (live.actions ?? (
+            <Button size="sm" onClick={live.onOpen}>
+              Open monitoring
+            </Button>
+          ))
         ) : (
           <>
             <Button variant="secondary" size="sm" onClick={onConfigure}>

@@ -171,7 +171,8 @@ export const integrationsCatalog: IntegrationDefinition[] = [
         multiline: true,
       },
     ],
-    readOnlyNote: 'Sentinel will request read-only Gmail access. It will not send or delete mail.',
+    readOnlyNote:
+      'Sentinel requests permission to read your mail and to compose drafts and send messages when you ask it to. It cannot delete mail. Disconnecting revokes access at Google.',
     privacyNote:
       'Sentinel will only analyze emails according to the selected monitoring categories.',
   },
