@@ -15,8 +15,11 @@ type GmailConnectionState = {
   error: string | null
 }
 
-/** Gmail connection status from the integrations API, plus connect and disconnect actions. */
-export function useGmailConnection() {
+/**
+ * Gmail connection status from the integrations API, plus connect and disconnect
+ * actions. Loads nothing until the user is signed in.
+ */
+export function useGmailConnection(signedIn: boolean) {
   const [state, setState] = useState<GmailConnectionState>({
     connection: null,
     loading: true,
@@ -48,8 +51,8 @@ export function useGmailConnection() {
   )
 
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    if (signedIn) void refresh()
+  }, [refresh, signedIn])
 
   const connect = useCallback(() => {
     setState((current) => ({ ...current, busy: 'connecting' }))

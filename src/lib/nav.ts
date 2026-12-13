@@ -44,6 +44,7 @@ export const crumbLabels: Record<string, string> = {
   '/sources': 'Sources',
   '/integrations': 'Personal Integrations',
   '/integrations/github': 'GitHub Monitoring',
+  '/integrations/gmail': 'Gmail',
   '/memory': 'Memory',
   '/connections': 'Connections & Privacy',
   '/settings': 'Settings',

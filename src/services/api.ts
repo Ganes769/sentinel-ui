@@ -1,12 +1,25 @@
 import axios from 'axios'
 
-export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
-).replace(/\/$/, '')
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1']
+
+/**
+ * Browsers treat localhost and 127.0.0.1 as different sites and would not send
+ * the sign-in cookie between them, so call a local API by the page's own name.
+ */
+function apiBaseUrl(configured: string): string {
+  const url = new URL(configured)
+  const page = window.location.hostname
+  if (LOOPBACK_HOSTS.includes(url.hostname) && LOOPBACK_HOSTS.includes(page)) url.hostname = page
+  return url.href.replace(/\/$/, '')
+}
+
+export const API_BASE_URL = apiBaseUrl(import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000')
 
 const api = axios.create({
   baseURL: API_BASE_URL,
   timeout: 15000,
+  // Sends the HttpOnly sign-in cookie.
+  withCredentials: true,
   headers: {
     Accept: 'application/json',
     'Cache-Control': 'no-cache',
@@ -543,4 +556,70 @@ export const gmailConnectErrorMessage: Record<string, string> = {
   token_exchange_failed: 'Google did not complete the sign-in. Please try again.',
   authorization_failed: 'Google could not authorize Gmail. Please try again.',
   server_error: 'Sentinel could not save the Gmail connection. Please try again.',
+}
+
+// ---------------------------------------------------------------------------
+// Sign-in. One owner, one password; the session is an HttpOnly cookie that
+// JavaScript cannot read.
+// ---------------------------------------------------------------------------
+
+export type Session = {
+  authenticated: boolean
+  /** False until scripts/set_password.py has been run on the server. */
+  password_set: boolean
+  email: string | null
+}
+
+export function isSignedOutError(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 401
+}
+
+export async function getSession(): Promise<Session> {
+  const response = await api.get<Session>('/api/v1/auth/session')
+  return response.data
+}
+
+export async function signIn(password: string): Promise<Session> {
+  const response = await api.post<Session>('/api/v1/auth/login', { password })
+  return response.data
+}
+
+export async function signOut(): Promise<Session> {
+  const response = await api.post<Session>('/api/v1/auth/logout')
+  return response.data
+}
+
+// ---------------------------------------------------------------------------
+// Gmail agent. Read-only: it searches and reads mail, and labels each email.
+// ---------------------------------------------------------------------------
+
+export type LabelledEmail = {
+  thread_id: string
+  subject: string
+  sender: string | null
+  date: string | null
+  url: string | null
+  /** The labels are null when the model could not label the email. */
+  importance: Importance | null
+  category: string | null
+  needs_reply: boolean | null
+  reason: string | null
+}
+
+export type GmailAnswer = {
+  answer: string
+  /** Empty when the agent answered without looking at any email. */
+  tools_used: string[]
+  /** Most important first. */
+  emails: LabelledEmail[]
+}
+
+/** A local model reads and labels every email, so this can take a couple of minutes. */
+export async function askGmail(question: string, options: { signal?: AbortSignal } = {}): Promise<GmailAnswer> {
+  const response = await api.post<GmailAnswer>(
+    '/api/gmail/ask',
+    { question },
+    { timeout: 310000, signal: options.signal },
+  )
+  return response.data
 }

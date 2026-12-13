@@ -6,6 +6,7 @@ import { IntegrationCard, type IntegrationLiveState } from '@/components/integra
 import { IntegrationConfigSheet } from '@/components/integrations/integration-config-sheet'
 import { Button } from '@/components/ui/button'
 import { useApp } from '@/context/app-context'
+import { useSession } from '@/context/session'
 import {
   createInitialIntegrationState,
   integrationsCatalog,
@@ -36,7 +37,9 @@ export function IntegrationsPage() {
   const navigate = useNavigate()
   // GitHub is the one integration with a backend, so its card shows the real overview.
   const github = useGithubOverview({ eventsLimit: 1, category: null })
-  const gmail = useGmailConnection()
+  const { session, error: sessionError } = useSession()
+  const signedOut = session?.authenticated === false
+  const gmail = useGmailConnection(session?.authenticated === true)
   const [searchParams, setSearchParams] = useSearchParams()
   const [query, setQuery] = useState('')
   const [states, setStates] = useState(createInitialIntegrationState)
@@ -95,9 +98,13 @@ export function IntegrationsPage() {
     onOpen: () => navigate('/integrations/github'),
   }
 
-  const gmailStatus = gmail.connection?.status ?? null
+  // Nothing about the account is shown once signed out.
+  const gmailConnection = signedOut ? null : gmail.connection
+  const gmailError = session ? gmail.error : sessionError
+  const gmailLoading = gmail.loading && !gmailError
+  const gmailStatus = gmailConnection?.status ?? null
   const gmailConnected = gmailStatus === 'connected'
-  const gmailConnectable = gmail.connection?.connectable !== false
+  const gmailConnectable = gmailConnection?.connectable !== false
 
   async function disconnectGmailAccount() {
     const problem = await gmail.disconnect()
@@ -105,38 +112,51 @@ export function IntegrationsPage() {
   }
 
   const gmailLive: IntegrationLiveState = {
-    badgeLabel: gmail.loading
-      ? 'Checking'
-      : gmail.error && !gmail.connection
-        ? 'Unavailable'
-        : gmailConnected
-          ? 'Connected'
-          : gmailStatus === 'reconnect_required'
-            ? 'Reconnect Needed'
-            : 'Not Connected',
+    badgeLabel: signedOut
+      ? 'Signed Out'
+      : gmailLoading
+        ? 'Checking'
+        : gmailError && !gmailConnection
+          ? 'Unavailable'
+          : gmailConnected
+            ? 'Connected'
+            : gmailStatus === 'reconnect_required'
+              ? 'Reconnect Needed'
+              : 'Not Connected',
     badgeClass: gmailConnected
       ? 'border-accent/40 text-accent'
       : gmailStatus === 'reconnect_required'
         ? 'border-line text-ink'
         : 'border-line text-muted',
     stats: [
-      { id: 'account', label: 'Connected account', value: gmail.connection?.account_email ?? '—' },
+      { id: 'account', label: 'Connected account', value: gmailConnection?.account_email ?? '—' },
       { id: 'access', label: 'Access', value: gmailConnected ? 'Read · Compose' : '—' },
     ],
-    note: gmail.loading
-      ? 'Loading from the backend…'
-      : gmail.error && !gmail.connection
-        ? gmail.error
-        : !gmailConnectable
-          ? 'Google sign-in is not configured on the server'
-          : gmailStatus === 'reconnect_required'
-            ? 'Google access expired or was revoked · Reconnect to continue'
-            : gmailConnected
-              ? 'Connected through Google OAuth · Tokens stay on the server'
-              : 'Connect with Google to let Sentinel work with your mail',
-    onOpen: () => setConfigId('gmail'),
-    actions: (
+    note: signedOut
+      ? 'Sign in to see and use your Gmail connection'
+      : gmailLoading
+        ? 'Loading from the backend…'
+        : gmailError && !gmailConnection
+          ? gmailError
+          : !gmailConnectable
+            ? 'Google sign-in is not configured on the server'
+            : gmailStatus === 'reconnect_required'
+              ? 'Google access expired or was revoked · Reconnect to continue'
+              : gmailConnected
+                ? 'Connected through Google OAuth · Tokens stay on the server'
+                : 'Connect with Google to let Sentinel work with your mail',
+    onOpen: () => navigate('/integrations/gmail'),
+    actions: signedOut ? (
+      <Button size="sm" onClick={() => navigate('/integrations/gmail')}>
+        Sign in
+      </Button>
+    ) : (
       <>
+        {gmailConnected && (
+          <Button size="sm" onClick={() => navigate('/integrations/gmail')}>
+            Open Gmail
+          </Button>
+        )}
         <Button variant="secondary" size="sm" onClick={() => setConfigId('gmail')}>
           Configure
         </Button>
@@ -153,7 +173,7 @@ export function IntegrationsPage() {
           <Button
             size="sm"
             onClick={gmail.connect}
-            disabled={gmail.loading || gmail.busy !== null || !gmailConnectable}
+            disabled={gmailLoading || gmail.busy !== null || !gmailConnectable}
           >
             {gmail.busy === 'connecting'
               ? 'Redirecting…'
@@ -257,7 +277,8 @@ export function IntegrationsPage() {
           if (!configId) return
           setConfigId(null)
           if (configId === 'gmail') {
-            if (!gmailConnected) gmail.connect()
+            if (signedOut) navigate('/integrations/gmail')
+            else if (!gmailConnected) gmail.connect()
             return
           }
           setComingSoonId(configId)

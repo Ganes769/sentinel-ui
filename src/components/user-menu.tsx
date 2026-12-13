@@ -1,7 +1,8 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { LogOut, Settings, UserRound } from 'lucide-react'
+import { LogIn, LogOut, Settings, UserRound } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useApp } from '@/context/app-context'
+import { useSession } from '@/context/session'
 import { cn } from '@/lib/utils'
 
 export function Avatar({ className }: { className?: string }) {
@@ -23,6 +24,12 @@ const itemClass =
 
 export function UserMenu({ compact = false }: { compact?: boolean }) {
   const { notify } = useApp()
+  const { session, logout } = useSession()
+
+  async function handleSignOut() {
+    const problem = await logout()
+    notify(problem ? `Could not sign out. ${problem}` : 'Signed out')
+  }
 
   return (
     <DropdownMenu.Root>
@@ -68,13 +75,19 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
             </Link>
           </DropdownMenu.Item>
           <DropdownMenu.Separator className="my-1 h-px bg-line" />
-          <DropdownMenu.Item
-            className={itemClass}
-            onSelect={() => notify('This preview keeps the workspace signed in locally.')}
-          >
-            <LogOut className="size-3.5 text-muted" />
-            Sign out
-          </DropdownMenu.Item>
+          {session?.authenticated ? (
+            <DropdownMenu.Item className={itemClass} onSelect={() => void handleSignOut()}>
+              <LogOut className="size-3.5 text-muted" />
+              Sign out
+            </DropdownMenu.Item>
+          ) : (
+            <DropdownMenu.Item asChild className={itemClass}>
+              <Link to="/integrations/gmail">
+                <LogIn className="size-3.5 text-muted" />
+                Sign in
+              </Link>
+            </DropdownMenu.Item>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
